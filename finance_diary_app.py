@@ -6,6 +6,7 @@ import json
 from datetime import datetime
 from io import BytesIO
 from pathlib import Path
+from urllib.request import urlretrieve
 
 import streamlit as st
 from reportlab.lib.pagesizes import A4
@@ -16,6 +17,12 @@ from reportlab.pdfgen import canvas
 
 
 ПУТЬ_К_ЕЖЕДНЕВНИКУ = Path("finance_diary.json")
+ПАПКА_ШРИФТОВ = Path("fonts")
+ПУТЬ_К_NOTO = ПАПКА_ШРИФТОВ / "NotoSans-Regular.ttf"
+URL_NOTO = (
+    "https://raw.githubusercontent.com/googlefonts/noto-fonts/"
+    "main/hinted/ttf/NotoSans/NotoSans-Regular.ttf"
+)
 
 
 def загрузить_json(путь: Path, запасной_вариант: dict) -> dict:
@@ -42,11 +49,23 @@ def сохранить_json(путь: Path, данные: dict) -> bool:
 
 def _подобрать_шрифт_для_pdf() -> str:
     """Регистрирует кириллический шрифт для PDF и возвращает его имя."""
+    # Если в среде нет системного шрифта, пробуем скачать Noto Sans локально.
+    if not ПУТЬ_К_NOTO.exists():
+        try:
+            ПАПКА_ШРИФТОВ.mkdir(parents=True, exist_ok=True)
+            urlretrieve(URL_NOTO, ПУТЬ_К_NOTO)
+        except Exception:
+            # Остаёмся на локальных кандидатах ниже.
+            pass
+
     кандидаты = [
+        # Локально скачанный кроссплатформенный шрифт.
+        ПУТЬ_К_NOTO,
         # Linux (Streamlit Community Cloud)
         Path("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"),
         Path("/usr/share/fonts/truetype/liberation2/LiberationSans-Regular.ttf"),
         Path("/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf"),
+        Path("/home/appuser/.fonts/NotoSans-Regular.ttf"),
         # Windows (локальный запуск)
         Path("C:/Windows/Fonts/arial.ttf"),
         Path("C:/Windows/Fonts/tahoma.ttf"),
@@ -85,6 +104,10 @@ def сформировать_pdf(имя: str, записи: list[dict]) -> bytes
     pdf = canvas.Canvas(буфер, pagesize=A4)
     ширина, высота = A4
     шрифт = _подобрать_шрифт_для_pdf()
+
+    if not _поддерживает_кириллицу(шрифт):
+        # Пытаемся ещё раз после потенциальной загрузки Noto.
+        шрифт = _подобрать_шрифт_для_pdf()
 
     if not _поддерживает_кириллицу(шрифт):
         # Если в среде нет кириллического TTF, конвертируем текст в безопасный ASCII,
